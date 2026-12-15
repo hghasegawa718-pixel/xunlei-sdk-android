@@ -1,7 +1,7 @@
 # XunleiSDK-Android
 
 **libxl_thunder_sdk.so（迅雷下载引擎 SDK）在 Android 上的接口封装与逆向分析**。
-已在 MagnetFlow 中作为 `xunlei` 线路**实测跑通**：建磁力任务、选文件（只下勾选字幕）、
+已在 磁流 MagnetFlow 中作为 `xunlei` 线路**实测跑通**：建磁力任务、选文件（只下勾选字幕）、
 轮询进度、断点续传全部可用。
 
 ## 本仓库内容
