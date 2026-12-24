@@ -6,7 +6,11 @@
 ## 本仓库内容
 
 - `src/XunleiEngine.java`：SDK 的完整封装（MagnetFlow 29.88 实际运行的代码）
+- `src/XunleiTrial.java`：**免登录试用加速**（`XlManager.getTrialKey → commitTrialKey → speedup_v10 → XLLoader.setAccelerateToken`，随机 `peer_id/guid` 每次刷新试用）
+- `src/DownloadHttpHelper.java`：`XlManager` 发 HTTP 需要的 `com.android.providers.downloads.DownloadHttpHelper` 最小实现
 - `docs/SDK-API.md`：两版 SDK 的接口表、调用时序、参数类、实测数据
+- `docs/TRIAL-ACCEL.md`：试用加速协议全解（URL、AES key 派生、请求体字段、随机指纹、实测 33.5MB/s）
+- `docs/UNPACKING-NOTES.md`：nmmp（娜迦）VMP 脱壳笔记（handler 表 0x45168、vmResolver 随机序、JNI wrapper 随机槽位、7077 方法还原）
 
 ## 关键事实（逆向结论，2026-12 更新）
 
@@ -22,9 +26,14 @@
   `createBtTask(tor, dir, 3, 1, 1)` → `deselectBtSubTask` → `setTaskLxState(0,1)` →
   `setDownloadTaskOrigin("manual/manual_newtask(bt)")` → `setOriginUserAgent("uTorrent/3000(25756)")` →
   `startTask(tid,false)` → `getTaskInfo` 轮询。
-- **不需要任何 token / 登录**：`setAccelerateToken` 的匿名试用 JWT（`user_id:"0"`）不是速度来源
+- **不需要任何 token / 登录**也能 MB/s：`setAccelerateToken` 的匿名试用 JWT（`user_id:"0"`）不是速度来源
   （去掉后同样 MB/s）；`xl_peer_auth` 的 `uid/token/access-token` 也不是（薄荷里把这几个
   `addPeerApiHeader` 拦掉后照样 8.85MB/s）。
+- **试用加速可免费拿**（2026-12 打通，`docs/TRIAL-ACCEL.md`）：`XlManager` 的三个方法是匿名 HTTP
+  （`Authorization: Basic base64("0:-:-:40")`，AES-128/ECB body，key=MD5("xl_android"+"15524"+"0"+ts)[:16].upper()）；
+  `peer_id`/`guid` 每次随机换一对就能领新 `trial_key`。BBB 实测：LineTrial 试提交 `xunlei bps=33479452`
+  （33.5MB/s，九线最高）→ `picked=xunlei` → 下载完成 `276445467` 字节，md5 `babbe51b47146187a66632daa791484b`。
+  前提：要有该任务的 `gcid/cid`（来自迅雷 `CidStore.DB`，gcid 不是文件 SHA1）。
 - 实测：Big Buck Bunny 276,134,947 字节，3–8.5MB/s 下完，md5 `babbe51b47146187a66632daa791484b`。
 
 旧版 SDK（薄荷插件里的 `libxl_thunder_sdk.so` 8.47MB，依赖仅 `libxl_stat.so`）资料保留在
