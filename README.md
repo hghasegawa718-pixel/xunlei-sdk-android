@@ -1,23 +1,34 @@
 # XunleiSDK-Android
 
-**libxl_thunder_sdk.so（迅雷下载引擎 SDK）在 Android 上的接口封装与逆向分析**。
-已在 磁流 MagnetFlow 中作为 `xunlei` 线路**实测跑通**：建磁力任务、选文件（只下勾选字幕）、
-轮询进度、断点续传全部可用。
+**迅雷下载引擎 SDK（`libxl_thunder_sdk.so` / `libvue-native.so`）在 Android 上的接口封装与逆向分析**。
+已在 磁流 MagnetFlow 中作为 `xunlei` 线路**实测跑通**：创建 BT 任务、选文件、**MB/s 级下载完整下完**。
 
 ## 本仓库内容
 
-- `src/XunleiEngine.java`：so SDK 的完整封装（本软件实际运行的代码）
-- `docs/SDK-API.md`：接口表、调用时序、参数类、实测数据
+- `src/XunleiEngine.java`：SDK 的完整封装（MagnetFlow 29.88 实际运行的代码）
+- `docs/SDK-API.md`：两版 SDK 的接口表、调用时序、参数类、实测数据
 
-## 关键事实（逆向结论）
+## 关键事实（逆向结论，2026-12 更新）
 
-- so：`libxl_thunder_sdk.so`（自持完整 P2P 引擎 PTL），依赖干净：
-  仅 `libxl_stat.so` + libc/libm/libdl/liblog/libstdc++，**不需要** nmmp/nmmvm/native-security
-- Java 侧入口：`com.xunlei.downloadlib.XLLoader`（来自薄荷下载器增强插件
-  `com.magnet.mint.pluginx` 的 XunleiService）
-- 加载：`System.loadLibrary` 直接加载（配合 ReLinker 兜底，绕开压缩 so 问题）
-- 选文件：官方桩未暴露的 **`deselectBtSubTask(long, BtIndexSet)` native 方法**，
-  反射调用实现"只下载勾选文件"
+- **新版 SDK**（来源：悟空下载 `libvue-native.so`，9.6MB，SONAME 仍是 `libxl_thunder_sdk.so`）：
+  需要整包 Java 层——215 个 `com/xunlei/**` smali + `com/nmmedit/protect/NativeUtil`，
+  原生侧 `libnmmp.so` `libnmmvm.so` `libpython-native.so` `libnative-security.so` `libvue-native.so`。
+  它的 `XLTaskHelper.<clinit>` 会 `System.loadLibrary("python-native")`，`NativeUtil` 会加载 `libnmmp`。
+- 签名校验：把 `CheckSignatureValid`（vaddr `0x27dc60`）打成 `mov w0,#1; ret`，`init` 才返回 `9000`。
+- `init` 用薄荷下载实测的参数：
+  `init(ctx, "8.46.0.1033", "", "E4B75A1BF8E4576V", "ce72746829d39dd9828bd62222cffc41", filesDir, filesDir, logDir, 9, 3)`，
+  随后 `setUserId("0")`。
+- **关键调用序列**（照抄薄荷下载在 `XLLoader` 上的实测调用；换成这套后速度从几十 KB/s 变成 MB/s）：
+  `createBtTask(tor, dir, 3, 1, 1)` → `deselectBtSubTask` → `setTaskLxState(0,1)` →
+  `setDownloadTaskOrigin("manual/manual_newtask(bt)")` → `setOriginUserAgent("uTorrent/3000(25756)")` →
+  `startTask(tid,false)` → `getTaskInfo` 轮询。
+- **不需要任何 token / 登录**：`setAccelerateToken` 的匿名试用 JWT（`user_id:"0"`）不是速度来源
+  （去掉后同样 MB/s）；`xl_peer_auth` 的 `uid/token/access-token` 也不是（薄荷里把这几个
+  `addPeerApiHeader` 拦掉后照样 8.85MB/s）。
+- 实测：Big Buck Bunny 276,134,947 字节，3–8.5MB/s 下完，md5 `babbe51b47146187a66632daa791484b`。
+
+旧版 SDK（薄荷插件里的 `libxl_thunder_sdk.so` 8.47MB，依赖仅 `libxl_stat.so`）资料保留在
+`docs/SDK-API.md` 的「旧版」一节。
 
 ## License
 
