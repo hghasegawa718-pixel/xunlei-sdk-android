@@ -25,3 +25,13 @@
 - `InstructionProbe` 原来只造一个 `I` 类型 field（`vmField{type}` at +2）；可给 Z/B/C/S/I/J/F/D 各建一个，按需重试。
 - 脱壳产物：`classes{,2,3,4}_restored.dex`、`lifted_bodies.json`（1771 类 / 7077 方法）、`opcode_mapping.json`。
 - `XlManager` 的字符串表也是运行时解密：`lll:String[626]`（索引表 `lllll:int[626]`）+ `llll`(XOR)/`lIIII`(DES/ECB)/`lIIIl`(Blowfish/ECB) 三种解密；已在 CPU 上用 Python 复现（见 TRIAL-ACCEL.md）。
+
+## 悟空 1.6.4（另一套 vmResolver 排列，2256/2256 方法）
+
+- 悟空 `libnmmp.so` 的 `vmResolver` 物理顺序与薄荷不同：`0=typeUtf, 1=resolveClass, 2=field, 3=method, 4=findClass, 5=constantString`。
+  探测法：Unicorn 里对 6 个槽位逐一 `call(fn,[env,index,0])` 看 JNI 事件——FindClass+GetFieldID → field；FindClass+GetMethodID → method；NewStringUTF → constantString；`L` 前缀处理+FindClass → resolveClass。
+- 改 `probe._MINT2SRC = {0:2,1:3,2:0,3:1,4:4,5:5}`、`probe.resolve` 返回值数组同序、`recover._slot` 同序后：
+  `blobs captured 2256/2256 (1 resolvers)` → `decoded/lifted 2256/2256` → `semantic opcode map: 256 values / 192 names`。
+- 产物 `wk5/lifted_bodies.json`；`PaidMagnetApi` 的 `fingerprint / peers / request / headers` 均已还原（协议见 `TRIAL-ACCEL.md` 第 7 节）。
+- 备注：直接跑悟空 App（Android 17）会在 ART 新校验处崩：`declaring_class->IsObsoleteObject()`、`monitor.cc m->GetCodeItem() != nullptr`；
+  因此走离线脱壳 + 另写请求（AES 用 Java `javax.crypto`，不再调 SecurityJNI.nativeEncrypt/nativeInit）。

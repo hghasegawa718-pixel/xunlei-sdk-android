@@ -62,7 +62,8 @@ User-Agent: okhttp/3.12.8
 ```
 
 - commit 体在 query 体的基础上多 `trial_key`、`trial_switch:2`（去掉 `bt_title`/`task_infos` 等 query 特有字段也可以，实际按 `commitTrialKey` 的 14 个字段即可）。
-- `gcid`/`cid` 来自迅雷自己的 `CidStore.DB`（薄荷 `files/CidStore.DB`，表 `CID_STORE(FILESIZE, CID, GCID, PATH, …)`）；**gcid 不是文件 SHA1**（BBB 实测 SHA1=18cd76…，gcid=08E6…）。
+- `gcid`/`cid` 来源：迅雷自己的 `CidStore.DB`（薄荷 `files/CidStore.DB`，表 `CID_STORE(FILESIZE, CID, GCID, PATH, …)`）；**gcid 不是文件 SHA1**（BBB 实测 SHA1=18cd76…，gcid=08E6…）。
+- 任意新种子（没下过、本地没有 CidStore 记录）：用悟空指纹接口按 `hash+index` 查（见第 7 节，全程匿名免登录）。
 - 缺 gcid/cid 时服务端回 `result:44 "[0744] 校验不通过"`。
 
 ## 4. 返回与用法
@@ -91,3 +92,62 @@ User-Agent: okhttp/3.12.8
   - LineTrial 试提交：`xunlei bps=33479452`（33.5 MB/s）为九条线最高 → `RouteSel2: picked=xunlei`；
   - 下载：22:59:37 `done=276445467/276445467 status=2`，md5 `babbe51b47146187a66632daa791484b`。
 - 没有 gcid/cid 的新种子（如 Matrix Resurrections）：迅雷试提交退回裸测（`xunlei bps=160`）落选，`picked=seedr`。
+
+
+## 7. 任意新种子 gcid/cid：悟空 PaidMagnetApi 指纹接口（匿名自动开户）
+
+迅雷试用只需要 `hash` + `index` 就能换 `gcid/cid/size`——悟空下载 1.6.4 的
+`com.yfoo.wkDownloader.vip.helper.PaidMagnetApi.fingerprint(hash, index)` 就是这个用途
+（脱壳后还原，见 `docs/UNPACKING-NOTES.md`）。接口带账号鉴权，但账号可以程序化匿名生成，
+用户零操作。
+
+### 7.1 指纹接口
+
+```
+POST https://magnet-api-v2.8yy.app/api/v3/app/MagnetV2/fingerprint
+Content-Type: application/json; charset=utf-8
+Accept: application/json
+User-Agent: okhttp/3.12.8
+uid: <匿名账号 id>
+token: <匿名账号 token>
+access-token: <匿名账号 access_token>
+
+{"q": "<AES-256-CBC 密文 base64>"}
+```
+
+- 明文 JSON：`{"hash":<40位hex大写>,"index":<0基文件序号>,"package_name":"com.yfoo.wkDownloader","version_name":"1.6.4","version_code":"164","app_name":"悟空下载"}`
+- 加密：`AES-256-CBC / PKCS5Padding`，key `xS544RXNm0P4JVLHIEsTqJNzDbZhiLjr`，iv `KXTUDEdBs9zGlvy7`，输出标准 Base64。
+- 响应 `{"code":200,"msg":"ok","data":"<base64 密文>"}`，`data` 用另一把密钥解密：
+  key `xSdddRXNm0P5689HI34TqJNzDb666666`，iv `dgjsJhf58aFlOk15`
+  → `{"hash":"…","index":1,"size":276134947,"cid":"657F…B7A3","gcid":"08E6…139D"}`
+- 错误：无/错凭据 `4005 登录信息已过期 [x03/x05]` 或 `400 登录信息错误 err001`；索引不存在 `404`；
+  SHub 偶发 `504`（重试一次可过）。
+- `index` 是种子内 **0 基** 文件序号；MagnetFlow 里 `picks` 是 1 基，调接口要 `picks[i]-1`。
+
+### 7.2 匿名账号自动开户（不用登录、不用任何人工操作）
+
+悟空用户接口（base `http://app.1foo.com`）：
+
+1. `GET /api/user/randomRegister` → `{"code":200,"data":"<32位hex code>"}`
+2. `POST /api/user/randomLogin`（form：`code=<code>`）→ `{"code":200,"data":{"id":…,"token":"…","access_token":"…"}}`
+
+两个请求都要带公共头（跟悟空 `vip/http/HeaderInterceptor` 一致）：
+
+| header | 值 |
+|---|---|
+| `appid` | `1666533323` |
+| `udid` | 32 位随机字母数字（每次新开户随便生成） |
+| `time` | 当前 epoch 秒 |
+| `sign` | `AES-256-CBC(key/iv 同 7.1 的 ENC_KEY/IV)` → base64，明文 = `udid + time + "0FDA9D0274822C6E0284971446965AA3"` |
+
+拿到 `{id, token, access_token}` 后当指纹接口的 uid/token/access-token 头用即可。
+`src/WkFingerprint.java` 把这套流程全做了：`wk_api.txt` 不存在 → 自动开户；接口回 4005/400 → 自动重新开户再试；
+`504` 重试；结果带内存缓存。
+
+### 7.3 实测（MagnetFlow 30.08–30.10，真机）
+
+- BBB（DD8255…D1C，index=1）：fingerprint 返回 `size=276134947 / cid=657FDCE1CACB77AA885C7672623F0DAFB3ECB7A3 / gcid=08E60499A3A973621FB29F1E0A773B74F815139D`（和本机文件算出的 gcid/cid 完全一致）。
+- Sintel（08ADA5…5A10，index=5）：`size=129241752 / 540717FB…33AFA82 / 14306A0B…7830F12`。
+- 匿名账号实测两次：`WkFingerprint: 匿名账号已自动开户 uid=12247570 (randomRegister→randomLogin)`；把 wk_api.txt 写坏后 `凭据失效，重新匿名开户 … err001` → `uid=12247579` → 指纹调用成功。
+- 拿到 gcid/cid 后走 `XunleiTrial.token(ctx, name, hash, index+1, size, gcid, cid)` → `getTrialKey` → `commitTrialKey` → `speedup_v10` → `setAccelerateToken`（返回 9000）。
+- 清空 trial_map 的 BBB 重测（30.08）：fingerprint 拿到 gcid/cid → `getTrialKey=2AEDE6B7…` → `commit len=484` → `speedup token len=820` → 下载 `done=276445467/276445467 speed=10.36MB/s status=2`，完成后回填 trial_map。

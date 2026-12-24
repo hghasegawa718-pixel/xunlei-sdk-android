@@ -12,7 +12,8 @@
 | 免登录试用加速 | ✅ 匿名 HTTP | `getTrialKey → commitTrialKey → speedup_v10 → setAccelerateToken`；LineTrial 九线同台 `xunlei bps=33479452` 最高 → `picked=xunlei` |
 | 随机指纹续领试用 | ✅ 连续 6/6 成功 | 每次随机 16 位 `peer_id` + 32 位 hex `guid` → 新的 `trial_key` + 820 字符 token（同 IP 短时验证，未做长跑） |
 | nmmp（娜迦）VMP 脱壳 | ✅ 7077 方法 / 4 dex | unmmp 修好 handler 表/`vmResolver`/JNI wrapper 随机序，见 `docs/UNPACKING-NOTES.md` |
-| 任意新种子自动加速 | ⚠️ 受限 | 仍需该任务 `gcid/cid`（来自 `CidStore.DB`）；`XLTaskInfo.mGcid` 对 BT 任务是 40 个 0 |
+| 任意新种子自动加速 | ✅ 已打通 | `WkFingerprint` 调悟空指纹接口按 `hash+index` 取 `gcid/cid/size`（任意新种子，不依赖 `CidStore.DB`）|
+| 匿名账号自动开户 | ✅ 零操作 | `randomRegister → randomLogin` 自动生成随机匿名号 + 自动签名，凭据失效(4005/400)自动重开 |
 
 三行拿到加速 token：
 
@@ -26,6 +27,7 @@ XunleiTrial.apply(loader, taskId, token);   // XLLoader.setAccelerateToken(taskI
 - `src/XunleiEngine.java`：SDK 的完整封装（MagnetFlow 29.88 实际运行的代码）
 - `src/XunleiTrial.java`：**免登录试用加速**（`XlManager.getTrialKey → commitTrialKey → speedup_v10 → XLLoader.setAccelerateToken`，随机 `peer_id/guid` 每次刷新试用）
 - `src/DownloadHttpHelper.java`：`XlManager` 发 HTTP 需要的 `com.android.providers.downloads.DownloadHttpHelper` 最小实现
+- `src/WkFingerprint.java`：悟空 `PaidMagnetApi.fingerprint` 客户端（AES-256-CBC 加密请求/解密响应）+ `randomRegister→randomLogin` 自动匿名开户、失效自动重开
 - `docs/SDK-API.md`：两版 SDK 的接口表、调用时序、参数类、实测数据
 - `docs/TRIAL-ACCEL.md`：试用加速协议全解（URL、AES key 派生、请求体字段、随机指纹、实测 33.5MB/s）
 - `docs/UNPACKING-NOTES.md`：nmmp（娜迦）VMP 脱壳笔记（handler 表 0x45168、vmResolver 随机序、JNI wrapper 随机槽位、7077 方法还原）
@@ -51,7 +53,7 @@ XunleiTrial.apply(loader, taskId, token);   // XLLoader.setAccelerateToken(taskI
   （`Authorization: Basic base64("0:-:-:40")`，AES-128/ECB body，key=MD5("xl_android"+"15524"+"0"+ts)[:16].upper()）；
   `peer_id`/`guid` 每次随机换一对就能领新 `trial_key`。BBB 实测：LineTrial 试提交 `xunlei bps=33479452`
   （33.5MB/s，九线最高）→ `picked=xunlei` → 下载完成 `276445467` 字节，md5 `babbe51b47146187a66632daa791484b`。
-  前提：要有该任务的 `gcid/cid`（来自迅雷 `CidStore.DB`，gcid 不是文件 SHA1）。
+  前提：要有该任务的 `gcid/cid`——现在任意新种子可由悟空指纹接口按 `hash+index` 直接取（见 `docs/TRIAL-ACCEL.md` 第 7 节，匿名自动开户）；gcid 不是文件 SHA1。
 - 实测：Big Buck Bunny 276,134,947 字节，3–8.5MB/s 下完，md5 `babbe51b47146187a66632daa791484b`。
 
 旧版 SDK（薄荷插件里的 `libxl_thunder_sdk.so` 8.47MB，依赖仅 `libxl_stat.so`）资料保留在
