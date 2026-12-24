@@ -3,6 +3,24 @@
 **迅雷下载引擎 SDK（`libxl_thunder_sdk.so` / `libvue-native.so`）在 Android 上的接口封装与逆向分析**。
 已在 磁流 MagnetFlow 中作为 `xunlei` 线路**实测跑通**：创建 BT 任务、选文件、**MB/s 级下载完整下完**。
 
+
+## 已打通（2026-12）
+
+| 能力 | 状态 | 依据 |
+|---|---|---|
+| 基础 BT 下载（无登录、无 token） | ✅ MB/s | `XunleiEngine`，BBB 276,134,947 字节 md5 `babbe51…484b` |
+| 免登录试用加速 | ✅ 匿名 HTTP | `getTrialKey → commitTrialKey → speedup_v10 → setAccelerateToken`；LineTrial 九线同台 `xunlei bps=33479452` 最高 → `picked=xunlei` |
+| 随机指纹续领试用 | ✅ 连续 6/6 成功 | 每次随机 16 位 `peer_id` + 32 位 hex `guid` → 新的 `trial_key` + 820 字符 token（同 IP 短时验证，未做长跑） |
+| nmmp（娜迦）VMP 脱壳 | ✅ 7077 方法 / 4 dex | unmmp 修好 handler 表/`vmResolver`/JNI wrapper 随机序，见 `docs/UNPACKING-NOTES.md` |
+| 任意新种子自动加速 | ⚠️ 受限 | 仍需该任务 `gcid/cid`（来自 `CidStore.DB`）；`XLTaskInfo.mGcid` 对 BT 任务是 40 个 0 |
+
+三行拿到加速 token：
+
+```java
+String token = XunleiTrial.token(ctx, name, hash, index, size, gcid, cid); // 内部随机 peer_id/guid
+XunleiTrial.apply(loader, taskId, token);   // XLLoader.setAccelerateToken(taskId,1,taskId,2,token)
+```
+
 ## 本仓库内容
 
 - `src/XunleiEngine.java`：SDK 的完整封装（MagnetFlow 29.88 实际运行的代码）
@@ -26,10 +44,10 @@
   `createBtTask(tor, dir, 3, 1, 1)` → `deselectBtSubTask` → `setTaskLxState(0,1)` →
   `setDownloadTaskOrigin("manual/manual_newtask(bt)")` → `setOriginUserAgent("uTorrent/3000(25756)")` →
   `startTask(tid,false)` → `getTaskInfo` 轮询。
-- **不需要任何 token / 登录**也能 MB/s：`setAccelerateToken` 的匿名试用 JWT（`user_id:"0"`）不是速度来源
+- **不依赖登录/token 也能 MB/s**（这是基础能力）：`setAccelerateToken` 的匿名试用 JWT（`user_id:"0"`）不是速度来源
   （去掉后同样 MB/s）；`xl_peer_auth` 的 `uid/token/access-token` 也不是（薄荷里把这几个
   `addPeerApiHeader` 拦掉后照样 8.85MB/s）。
-- **试用加速可免费拿**（2026-12 打通，`docs/TRIAL-ACCEL.md`）：`XlManager` 的三个方法是匿名 HTTP
+- **试用加速（可选增强）可免登录拿**：`docs/TRIAL-ACCEL.md` 有全协议；`XlManager` 的三个方法是匿名 HTTP
   （`Authorization: Basic base64("0:-:-:40")`，AES-128/ECB body，key=MD5("xl_android"+"15524"+"0"+ts)[:16].upper()）；
   `peer_id`/`guid` 每次随机换一对就能领新 `trial_key`。BBB 实测：LineTrial 试提交 `xunlei bps=33479452`
   （33.5MB/s，九线最高）→ `picked=xunlei` → 下载完成 `276445467` 字节，md5 `babbe51b47146187a66632daa791484b`。
